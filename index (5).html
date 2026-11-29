@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>:root{color-scheme:light}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Lab Pasar AR</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: panggung 3D di kiri (atas di ponsel), panel belajar di kanan. Kurva permintaan = biru, penawaran = jingga, keseimbangan = hijau. */
+:root{
+  --bg:#f2f5f3; --surface:#ffffff; --fg:#13201c; --muted:#566a64; --line:#d3ddd9;
+  --demand:#1f5fbf; --supply:#b85f00; --eq:#0b8a66; --warn:#c0392b; --stage:#e3ebe7;
+  --accent:#0b8a66; --onaccent:#ffffff; --soft:#e8f1ed;
+  --f-body:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --f-mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1614; --surface:#16211e; --fg:#e6efec; --muted:#93a8a1; --line:#2a3a36;
+    --demand:#6fa4ff; --supply:#f0a04b; --eq:#3fd1a5; --warn:#ff7b7b; --stage:#13201c;
+    --accent:#3fd1a5; --onaccent:#06251c; --soft:#1c2c27; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1614; --surface:#16211e; --fg:#e6efec; --muted:#93a8a1; --line:#2a3a36;
+  --demand:#6fa4ff; --supply:#f0a04b; --eq:#3fd1a5; --warn:#ff7b7b; --stage:#13201c;
+  --accent:#3fd1a5; --onaccent:#06251c; --soft:#1c2c27; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:15px/1.55 var(--f-body);
+  padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin-bottom:16px}
+h1{font:600 1.6rem/1.2 var(--f-body);margin:0;letter-spacing:-.01em}
+header p{margin:0;color:var(--muted);flex:1 1 280px}
+.grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;align-items:start}
+@media (max-width:880px){.grid{grid-template-columns:minmax(0,1fr)}}
+.stagebox{position:sticky;top:12px}
+@media (max-width:880px){.stagebox{position:static}}
+.stage{position:relative;aspect-ratio:5/4;max-height:72vh;width:100%;background:var(--stage);border:1px solid var(--line);border-radius:10px;overflow:hidden;touch-action:pan-y;cursor:grab;outline-offset:3px}
+.stage:active{cursor:grabbing}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+.stage.ar video{display:block}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;display:flex;gap:6px;flex-wrap:wrap;z-index:2}
+.hud.tl{left:10px;top:10px}
+.hud.tr{right:10px;top:10px}
+.hud.bl{left:10px;bottom:10px}
+.chip{font:500 12px/1 var(--f-mono);padding:6px 8px;border-radius:6px;background:color-mix(in srgb,var(--surface) 88%,transparent);border:1px solid var(--line);color:var(--fg);white-space:nowrap}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+button{font:500 14px/1.2 var(--f-body);color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 12px;cursor:pointer;min-height:38px}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.stage:focus-visible{outline:2px solid var(--accent)}
+button.primary{background:var(--accent);color:var(--onaccent);border-color:var(--accent)}
+button[aria-pressed="true"],button[aria-checked="true"]{background:var(--soft);border-color:var(--accent);color:var(--fg);box-shadow:inset 0 0 0 1px var(--accent)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.hud button{padding:6px 9px;min-height:30px;font-size:12px}
+.hint{color:var(--muted);font-size:13px;margin:8px 2px 0}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}
+.tabs button{border:0;border-radius:8px 8px 0 0;background:transparent;padding:10px 14px;border-bottom:2px solid transparent;white-space:nowrap}
+.tabs button[aria-selected="true"]{border-bottom-color:var(--accent);background:var(--soft);font-weight:600}
+.pane{display:flex;flex-direction:column;gap:14px;min-width:0}
+.pane[hidden]{display:none}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label,.lbl{font-weight:600;font-size:14px}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.val{font:500 13px/1.2 var(--f-mono);color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--accent);min-height:28px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.card h2{font:600 15px/1.3 var(--f-body);margin:0 0 8px}
+.card p{margin:0 0 8px}
+.card p:last-child{margin-bottom:0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 6px;border-bottom:1px solid var(--line)}
+th{font-weight:500;color:var(--muted);font-size:12px}
+td.n{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.pill{font:600 11px/1 var(--f-mono);padding:4px 7px;border-radius:999px;border:1px solid var(--line);display:inline-block}
+.pill.up{color:var(--eq);border-color:var(--eq)}
+.pill.down{color:var(--warn);border-color:var(--warn)}
+.concept{border-left:3px solid var(--accent);padding:2px 0 2px 10px;color:var(--fg)}
+.msgs{display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;padding:2px}
+.msg{padding:9px 11px;border-radius:10px;border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user{background:var(--soft);align-self:flex-end;max-width:92%}
+.msg.ai{background:var(--surface);align-self:flex-start;max-width:96%}
+.compose{display:flex;gap:8px}
+.compose input{flex:1;min-width:0;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-height:38px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{font-size:13px;padding:7px 10px;min-height:34px;text-align:left}
+.note{font-size:13px;color:var(--muted)}
+.pred{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:center}
+.ok{color:var(--eq);font-weight:600}
+.bad{color:var(--warn);font-weight:600}
+.toast{position:absolute;left:10px;right:10px;bottom:48px;z-index:3;background:var(--surface);border:1px solid var(--warn);border-radius:8px;padding:8px 10px;font-size:13px}
+.legend{display:flex;flex-wrap:wrap;gap:10px 16px;font-size:13px;color:var(--muted);margin-top:10px}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto!important}}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Lab Pasar AR</h1>
+    <p>Geser kurva permintaan dan penawaran, lalu putar grafiknya dalam 3D untuk melihat harga dan jumlah keseimbangan berubah.</p>
+  </header>
+
+  <div class="grid">
+    <section class="stagebox" aria-label="Grafik pasar 3D">
+      <div class="stage" id="stage" tabindex="0" aria-label="Grafik 3D permintaan dan penawaran. Seret untuk memutar, tombol panah juga bisa dipakai.">
+        <video id="cam" playsinline muted></video>
+        <canvas id="gl"></canvas>
+        <div class="hud tl" aria-live="polite">
+          <span class="chip" id="chipP">P* 50</span>
+          <span class="chip" id="chipQ">Q* 50</span>
+        </div>
+        <div class="hud tr">
+          <button id="arBtn" aria-pressed="false">Mode AR kamera</button>
+          <button id="resetView">Putar ulang</button>
+        </div>
+        <div class="hud bl">
+          <span class="chip"><span class="dot" style="background:var(--demand)"></span>Permintaan</span>
+          <span class="chip"><span class="dot" style="background:var(--supply)"></span>Penawaran</span>
+          <span class="chip"><span class="dot" style="background:var(--eq)"></span>Keseimbangan</span>
+        </div>
+        <div class="toast" id="toast" hidden></div>
+      </div>
+      <p class="hint">Seret grafik untuk memutar. Garis putus-putus tipis adalah kondisi awal, supaya pergeseran kurva terlihat. P dalam Rp ribu per unit, Q dalam unit.</p>
+      <div class="legend">
+        <span><span class="dot" style="background:var(--demand);opacity:.5"></span>Surplus konsumen</span>
+        <span><span class="dot" style="background:var(--supply);opacity:.5"></span>Surplus produsen</span>
+        <span><span class="dot" style="background:var(--warn);opacity:.5"></span>Kekurangan/kelebihan dan kerugian bobot mati</span>
+      </div>
+    </section>
+
+    <section aria-label="Panel belajar">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="jelajah" aria-selected="true">Jelajah</button>
+        <button role="tab" data-tab="tutor" aria-selected="false">Tutor AI</button>
+        <button role="tab" data-tab="kasus" aria-selected="false">Studi kasus</button>
+      </div>
+
+      <div class="pane" id="pane-jelajah">
+        <div class="card">
+          <div class="field">
+            <div class="row"><label for="sD">Permintaan (pendapatan, selera, jumlah pembeli)</label><span class="val" id="vD">0</span></div>
+            <input type="range" id="sD" min="-20" max="20" step="1" value="0">
+          </div>
+          <div class="field" style="margin-top:12px">
+            <div class="row"><label for="sS">Biaya produksi atau teknologi</label><span class="val" id="vS">0</span></div>
+            <input type="range" id="sS" min="-20" max="20" step="1" value="0">
+          </div>
+          <div class="field" style="margin-top:12px">
+            <span class="lbl">Kebijakan harga</span>
+            <div class="seg" role="radiogroup" aria-label="Kebijakan harga">
+              <button role="radio" aria-checked="true" data-ctl="none">Tanpa kontrol</button>
+              <button role="radio" aria-checked="false" data-ctl="ceiling">Harga maksimum</button>
+              <button role="radio" aria-checked="false" data-ctl="floor">Harga minimum</button>
+            </div>
+            <div class="row" style="margin-top:6px"><label for="sL" class="note">Tingkat harga yang ditetapkan</label><span class="val" id="vL">-</span></div>
+            <input type="range" id="sL" min="10" max="100" step="1" value="50" disabled>
+          </div>
+          <div class="seg" style="margin-top:12px">
+            <button id="tSurplus" aria-pressed="true">Surplus</button>
+            <button id="tGhost" aria-pressed="true">Kondisi awal</button>
+            <button id="resetAll">Reset model</button>
+          </div>
+        </div>
+        <div class="card" aria-live="polite">
+          <h2>Pembacaan model</h2>
+          <table id="tbl"><thead><tr><th>Besaran</th><th>Awal</th><th>Sekarang</th><th></th></tr></thead><tbody></tbody></table>
+          <div id="reading" style="margin-top:10px"></div>
+        </div>
+      </div>
+
+      <div class="pane" id="pane-tutor" hidden>
+        <div class="card">
+          <h2>Tutor Ekonomi (Generative AI)</h2>
+          <p class="note" id="tutorNote">Tutor membaca kondisi grafik yang sedang Anda lihat, lalu menjelaskan dan mengajukan satu pertanyaan pemantik.</p>
+          <div class="msgs" id="msgs" aria-live="polite"></div>
+          <div class="chips" id="chips" style="margin-top:10px"></div>
+          <form class="compose" id="form" style="margin-top:10px">
+            <input id="q" type="text" placeholder="Tulis pertanyaan tentang grafik ini" autocomplete="off">
+            <button class="primary" id="send" type="submit">Kirim</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="pane" id="pane-kasus" hidden>
+        <div class="card">
+          <h2>Studi kasus dari AI</h2>
+          <p class="note">Pilih tema, baca kasusnya, tebak dulu dampaknya pada harga dan jumlah, baru uji di model 3D.</p>
+          <div class="seg" id="themes" role="radiogroup" aria-label="Tema kasus">
+            <button role="radio" aria-checked="true" data-theme-case="pangan">Pangan</button>
+            <button role="radio" aria-checked="false" data-theme-case="energi">Energi</button>
+            <button role="radio" aria-checked="false" data-theme-case="hiburan">Hiburan</button>
+            <button role="radio" aria-checked="false" data-theme-case="teknologi">Teknologi</button>
+            <button role="radio" aria-checked="false" data-theme-case="kebijakan">Kebijakan harga</button>
+          </div>
+          <div style="margin-top:10px"><button class="primary" id="genCase">Buat kasus</button> <span class="note" id="caseStatus"></span></div>
+        </div>
+        <div class="card" id="caseCard" hidden>
+          <h2 id="caseTitle"></h2>
+          <p id="caseText"></p>
+          <div class="pred" id="predBox">
+            <span class="lbl">Harga keseimbangan</span>
+            <div class="seg" role="radiogroup" aria-label="Prediksi harga" data-pred="P">
+              <button role="radio" aria-checked="false" data-v="naik">Naik</button>
+              <button role="radio" aria-checked="false" data-v="turun">Turun</button>
+              <button role="radio" aria-checked="false" data-v="tetap">Tetap</button>
+            </div>
+            <span class="lbl">Jumlah transaksi</span>
+            <div class="seg" role="radiogroup" aria-label="Prediksi jumlah" data-pred="Q">
+              <button role="radio" aria-checked="false" data-v="naik">Naik</button>
+              <button role="radio" aria-checked="false" data-v="turun">Turun</button>
+              <button role="radio" aria-checked="false" data-v="tetap">Tetap</button>
+            </div>
+          </div>
+          <div style="margin-top:12px"><button class="primary" id="testCase" disabled>Uji prediksi di model 3D</button></div>
+          <div id="caseResult" style="margin-top:12px" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+'use strict';
+var $=function(s){return document.querySelector(s)};
+var $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ===== Model ekonomi: P = 90 + dD - 0,8Q (permintaan); P = 10 + dS + 0,8Q (penawaran) ===== */
+var M={a:90,b:0.8,c:10,d:0.8,MAX:110};
+var state={dD:0,dS:0,ctl:'none',lvl:50,surplus:true,ghost:true};
+function solve(s){
+  var Qe=(M.a-M.c+s.dD-s.dS)/(M.b+M.d);
+  var Pe=M.a+s.dD-M.b*Qe;
+  var r={Qe:Qe,Pe:Pe,Qt:Qe,Pt:Pe,bind:false,Qd:Qe,Qs:Qe,gap:0,dwl:0};
+  if(s.ctl!=='none'){
+    r.Qd=Math.max(0,(M.a+s.dD-s.lvl)/M.b);
+    r.Qs=Math.max(0,(s.lvl-M.c-s.dS)/M.d);
+    if((s.ctl==='ceiling'&&s.lvl<Pe)||(s.ctl==='floor'&&s.lvl>Pe)){
+      r.bind=true;r.Qt=Math.min(r.Qd,r.Qs);r.Pt=s.lvl;r.gap=Math.abs(r.Qd-r.Qs);
+      r.dwl=0.5*((M.a+s.dD-M.b*r.Qt)-(M.c+s.dS+M.d*r.Qt))*(r.Qe-r.Qt);
+    }
+  }
+  return r;
+}
+function Pd(s,q){return M.a+s.dD-M.b*q}
+function Ps(s,q){return M.c+s.dS+M.d*q}
+function lineRange(k,m){
+  var lo,hi;
+  if(m>0){lo=(0-k)/m;hi=(M.MAX-k)/m}else{lo=(M.MAX-k)/m;hi=(0-k)/m}
+  return [Math.max(0,lo),Math.min(M.MAX,hi)];
+}
+var BASE=solve({dD:0,dS:0,ctl:'none',lvl:50});
+function f1(n){return (Math.round(n*10)/10).toLocaleString('id-ID',{maximumFractionDigits:1})}
+function dir(x){return x>0.5?'naik':(x<-0.5?'turun':'tetap')}
+
+/* ===== Pembacaan otomatis (deterministik) ===== */
+function describe(s){
+  var r=solve(s),out=[];
+  if(s.dD>0)out.push('Permintaan naik, jadi kurva biru bergeser ke kanan.');
+  if(s.dD<0)out.push('Permintaan turun, jadi kurva biru bergeser ke kiri.');
+  if(s.dS>0)out.push('Biaya produksi naik, jadi kurva jingga bergeser ke atas (penawaran turun).');
+  if(s.dS<0)out.push('Biaya produksi turun, jadi kurva jingga bergeser ke bawah (penawaran naik).');
+  if(!s.dD&&!s.dS&&s.ctl==='none')out.push('Belum ada guncangan. Pasar berada di titik awal P 50 dan Q 50.');
+  if(s.ctl==='none'||!r.bind){
+    if(s.dD&&!s.dS)out.push('Hanya permintaan yang bergeser. Perubahan jumlah yang ditawarkan adalah pergerakan sepanjang kurva penawaran, bukan pergeseran kurva penawaran.');
+    else if(s.dS&&!s.dD)out.push('Hanya penawaran yang bergeser. Perubahan jumlah yang diminta adalah pergerakan sepanjang kurva permintaan, bukan pergeseran kurva permintaan.');
+    else if(s.dS&&s.dD)out.push('Dua kurva bergeser sekaligus. Arah salah satu variabel bergantung pada besar masing-masing pergeseran, jadi cek angkanya di tabel.');
+  }
+  if(s.ctl!=='none'){
+    if(r.bind&&s.ctl==='ceiling')out.push('Harga maksimum '+f1(s.lvl)+' berada di bawah harga keseimbangan '+f1(r.Pe)+'. Pembeli ingin '+f1(r.Qd)+' unit, penjual hanya mau '+f1(r.Qs)+' unit, sehingga terjadi kekurangan '+f1(r.gap)+' unit.');
+    else if(r.bind&&s.ctl==='floor')out.push('Harga minimum '+f1(s.lvl)+' berada di atas harga keseimbangan '+f1(r.Pe)+'. Penjual ingin menjual '+f1(r.Qs)+' unit, pembeli hanya mau '+f1(r.Qd)+' unit, sehingga terjadi kelebihan '+f1(r.gap)+' unit.');
+    else out.push('Batas harga '+f1(s.lvl)+' tidak mengikat karena berada di sisi yang tidak memengaruhi harga keseimbangan '+f1(r.Pe)+'. Pasar tetap di keseimbangan.');
+  }
+  return out;
+}
+function summary(s){
+  var r=solve(s);
+  return 'Pergeseran permintaan '+s.dD+', pergeseran biaya/penawaran '+s.dS+', kontrol harga '+(s.ctl==='none'?'tidak ada':(s.ctl==='ceiling'?'harga maksimum ':'harga minimum ')+s.lvl)+'. Harga awal 50 dan jumlah awal 50. Sekarang harga transaksi '+f1(r.Pt)+', jumlah transaksi '+f1(r.Qt)+', harga keseimbangan tanpa kontrol '+f1(r.Pe)+', jumlah keseimbangan '+f1(r.Qe)+(r.bind?', selisih permintaan-penawaran '+f1(r.gap)+' unit.':'.');
+}
+function renderReading(){
+  var r=solve(state),tb=$('#tbl tbody');tb.textContent='';
+  function row(name,a,b,d){
+    var tr=document.createElement('tr'),c;
+    c=document.createElement('td');c.textContent=name;tr.appendChild(c);
+    c=document.createElement('td');c.className='n';c.textContent=a;tr.appendChild(c);
+    c=document.createElement('td');c.className='n';c.textContent=b;tr.appendChild(c);
+    c=document.createElement('td');
+    if(d){var p=document.createElement('span');p.className='pill '+(d==='naik'?'up':(d==='turun'?'down':''));p.textContent=d;c.appendChild(p)}
+    tr.appendChild(c);tb.appendChild(tr);
+  }
+  row('Harga (P)',f1(BASE.Pt),f1(r.Pt),dir(r.Pt-BASE.Pt));
+  row('Jumlah (Q)',f1(BASE.Qt),f1(r.Qt),dir(r.Qt-BASE.Qt));
+  if(r.bind){
+    row(state.ctl==='ceiling'?'Kekurangan':'Kelebihan','0',f1(r.gap),'');
+    row('Kerugian bobot mati','0',f1(r.dwl),'');
+  }
+  var box=$('#reading');box.textContent='';
+  describe(state).forEach(function(t,i,arr){
+    var p=document.createElement('p');p.textContent=t;
+    if(t.indexOf('pergerakan sepanjang')>-1||t.indexOf('Dua kurva')>-1)p.className='concept';
+    box.appendChild(p);
+  });
+  $('#chipP').textContent='P '+f1(r.Pt);
+  $('#chipQ').textContent='Q '+f1(r.Qt);
+}
+
+/* ===== Adegan 3D ===== */
+var stage=$('#stage'),canvas=$('#gl'),video=$('#cam'),toastEl=$('#toast');
+var glOk=false,renderer,scene,camera,root,content,stat,dyn,view={dD:0,dS:0,lvl:50},colors={},arOn=false,stream=null;
+var rot={y:-0.35,x:0.12},scale=1;
+function cssVar(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()||'#888'}
+function readColors(){['--demand','--supply','--eq','--warn','--fg','--surface','--line','--muted'].forEach(function(n){colors[n]=new THREE.Color(cssVar(n))});colors.fgCss=cssVar('--fg');colors.mutCss=cssVar('--muted')}
+function X(q){return (q-55)*0.1}
+function Y(p){return p*0.055}
+function clearGroup(g){
+  while(g.children.length){
+    var o=g.children.pop();
+    if(o.children&&o.children.length)clearGroup(o);
+    if(o.geometry)o.geometry.dispose();
+    if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose()}
+  }
+}
+function seg(a,b,col,r,op){
+  var dx=b[0]-a[0],dy=b[1]-a[1],len=Math.sqrt(dx*dx+dy*dy)||0.001;
+  var g=new THREE.CylinderGeometry(r,r,len,10);
+  var m=new THREE.MeshStandardMaterial({color:col,roughness:.5,metalness:.05,transparent:op!==undefined,opacity:op===undefined?1:op});
+  var o=new THREE.Mesh(g,m);o.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,0);o.rotation.z=Math.atan2(dy,dx)-Math.PI/2;return o;
+}
+function lineObj(pts,col,dashed,op){
+  var g=new THREE.BufferGeometry().setFromPoints(pts.map(function(p){return new THREE.Vector3(p[0],p[1],p[2]||0)}));
+  var m=dashed?new THREE.LineDashedMaterial({color:col,dashSize:.18,gapSize:.14,transparent:true,opacity:op||1}):new THREE.LineBasicMaterial({color:col,transparent:true,opacity:op||1});
+  var l=new THREE.Line(g,m);if(dashed)l.computeLineDistances();return l;
+}
+function label(text,color,h){
+  var c=document.createElement('canvas'),ctx=c.getContext('2d'),sz=40;
+  ctx.font='600 '+sz+'px "IBM Plex Mono",monospace';
+  var w=Math.ceil(ctx.measureText(text).width)+16;c.width=w;c.height=sz+16;
+  ctx.font='600 '+sz+'px "IBM Plex Mono",monospace';ctx.fillStyle=color;ctx.textBaseline='middle';ctx.fillText(text,8,c.height/2);
+  var t=new THREE.CanvasTexture(c);
+  var sp=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthTest:false}));
+  sp.scale.set(h*w/c.height,h,1);return sp;
+}
+function buildStatic(){
+  clearGroup(stat);
+  var x0=X(0),x1=X(M.MAX),y0=0,y1=Y(M.MAX);
+  var plate=new THREE.Mesh(new THREE.PlaneGeometry(x1-x0+.4,y1-y0+.4),new THREE.MeshBasicMaterial({color:colors['--surface'],transparent:true,opacity:arOn?.82:.5}));
+  plate.position.set((x0+x1)/2,(y0+y1)/2,-.75);stat.add(plate);
+  var pts=[];
+  for(var v=0;v<=M.MAX;v+=10){pts.push(new THREE.Vector3(X(v),y0,-.7),new THREE.Vector3(X(v),y1,-.7),new THREE.Vector3(x0,Y(v),-.7),new THREE.Vector3(x1,Y(v),-.7))}
+  var gg=new THREE.BufferGeometry().setFromPoints(pts);
+  stat.add(new THREE.LineSegments(gg,new THREE.LineBasicMaterial({color:colors['--line'],transparent:true,opacity:.7})));
+  stat.add(seg([x0,y0],[x1+.15,y0],colors['--fg'],.04));
+  stat.add(seg([x0,y0],[x0,y1+.15],colors['--fg'],.04));
+  [0,50,100].forEach(function(v){
+    var a=label(String(v),colors.mutCss,.3);a.position.set(X(v),-.28,0);stat.add(a);
+    if(v>0){var b=label(String(v),colors.mutCss,.3);b.position.set(x0-.3,Y(v),0);stat.add(b)}
+  });
+  var lq=label('Q (unit)',colors.fgCss,.36);lq.position.set(x1-.3,-.7,0);stat.add(lq);
+  var lp=label('P (Rp ribu)',colors.fgCss,.36);lp.position.set(x0+.6,y1+.35,0);stat.add(lp);
+}
+function poly(points,col,op,depth){
+  var sh=new THREE.Shape();
+  points.forEach(function(p,i){var x=X(p[0]),y=Y(p[1]);if(i===0)sh.moveTo(x,y);else sh.lineTo(x,y)});
+  sh.closePath();
+  var g=new THREE.ExtrudeGeometry(sh,{depth:depth,bevelEnabled:false});
+  var m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:col,transparent:true,opacity:op,roughness:.8,side:THREE.DoubleSide,depthWrite:false}));
+  m.position.z=-depth/2;return m;
+}
+function buildDynamic(){
+  clearGroup(dyn);
+  var s={dD:view.dD,dS:view.dS,ctl:state.ctl,lvl:view.lvl};
+  var r=solve(s);
+  // jejak kondisi awal
+  if(state.ghost){
+    var d0=lineRange(M.a,-M.b),s0=lineRange(M.c,M.d);
+    dyn.add(lineObj([[X(d0[0]),Y(M.a-M.b*d0[0]),0],[X(d0[1]),Y(M.a-M.b*d0[1]),0]],colors['--demand'],true,.55));
+    dyn.add(lineObj([[X(s0[0]),Y(M.c+M.d*s0[0]),0],[X(s0[1]),Y(M.c+M.d*s0[1]),0]],colors['--supply'],true,.55));
+    var ring=new THREE.Mesh(new THREE.TorusGeometry(.2,.03,8,24),new THREE.MeshBasicMaterial({color:colors['--fg'],transparent:true,opacity:.6}));
+    ring.position.set(X(BASE.Qe),Y(BASE.Pe),0);dyn.add(ring);
+  }
+  // surplus
+  if(state.surplus&&r.Qt>0.5){
+    var Qt=r.Qt,Pt=r.Pt,k=M.c+s.dS,q0=Math.max(0,-k/M.d);
+    dyn.add(poly([[0,Pd(s,0)],[Qt,Pd(s,Qt)],[Qt,Pt],[0,Pt]],colors['--demand'],.4,.5));
+    if(Qt>q0+0.5){
+      var pp=[[0,Pt],[Qt,Pt],[Qt,Ps(s,Qt)]];
+      if(k>=0)pp.push([0,k]);else{pp.push([q0,0]);pp.push([0,0])}
+      dyn.add(poly(pp,colors['--supply'],.4,.5));
+    }else dyn.add(poly([[0,Pt],[Qt,Pt],[Qt,0],[0,0]],colors['--supply'],.4,.5));
+  }
+  if(r.bind&&r.dwl>0.5){
+    dyn.add(poly([[r.Qt,Pd(s,r.Qt)],[r.Qe,r.Pe],[r.Qt,Ps(s,r.Qt)]],colors['--warn'],.55,.6));
+  }
+  // kurva
+  var dr=lineRange(M.a+s.dD,-M.b),sr=lineRange(M.c+s.dS,M.d);
+  dyn.add(seg([X(dr[0]),Y(Pd(s,dr[0]))],[X(dr[1]),Y(Pd(s,dr[1]))],colors['--demand'],.07));
+  dyn.add(seg([X(sr[0]),Y(Ps(s,sr[0]))],[X(sr[1]),Y(Ps(s,sr[1]))],colors['--supply'],.07));
+  // kontrol harga + selisih
+  if(state.ctl!=='none'){
+    var cc=colors['--warn'];
+    dyn.add(lineObj([[X(0),Y(s.lvl),.3],[X(M.MAX),Y(s.lvl),.3]],cc,true,1));
+    if(r.bind&&r.gap>0.3){
+      var qa=Math.min(r.Qd,r.Qs),qb=Math.max(r.Qd,r.Qs);
+      var bx=new THREE.Mesh(new THREE.BoxGeometry(X(qb)-X(qa),.16,.5),new THREE.MeshStandardMaterial({color:cc,transparent:true,opacity:.9}));
+      bx.position.set((X(qa)+X(qb))/2,Y(s.lvl),0);dyn.add(bx);
+    }
+  }
+  // titik keseimbangan / transaksi
+  var sph=new THREE.Mesh(new THREE.SphereGeometry(.2,24,16),new THREE.MeshStandardMaterial({color:colors['--eq'],emissive:colors['--eq'],emissiveIntensity:.35,roughness:.35}));
+  sph.position.set(X(r.Qt),Y(r.Pt),0);sph.userData.pulse=true;dyn.add(sph);
+  dyn.add(lineObj([[X(r.Qt),0,0],[X(r.Qt),Y(r.Pt),0],[X(0),Y(r.Pt),0]],colors['--eq'],true,.9));
+  if(r.bind){
+    var h=new THREE.Mesh(new THREE.TorusGeometry(.2,.035,8,24),new THREE.MeshBasicMaterial({color:colors['--eq']}));
+    h.position.set(X(r.Qe),Y(r.Pe),0);dyn.add(h);
+  }
+}
+function fit(){
+  var w=stage.clientWidth,h=stage.clientHeight;if(!w||!h||!glOk)return;
+  renderer.setSize(w,h,false);camera.aspect=w/h;
+  var t=Math.tan(camera.fov*Math.PI/360);
+  camera.position.z=Math.max(7.6/(t*camera.aspect),4.6/t)+1.5;
+  camera.updateProjectionMatrix();
+}
+function applyRot(){root.rotation.y=rot.y;root.rotation.x=rot.x;root.scale.setScalar(scale)}
+function initGL(){
+  try{
+    if(!window.THREE)throw new Error('three');
+    renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:true,alpha:true});
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+    renderer.setClearColor(0x000000,0);
+  }catch(e){showToast('Tampilan 3D tidak tersedia di perangkat ini. Pembacaan model tetap berfungsi.');return}
+  glOk=true;scene=new THREE.Scene();
+  camera=new THREE.PerspectiveCamera(38,1.25,.1,100);
+  scene.add(new THREE.AmbientLight(0xffffff,.8));
+  var dl=new THREE.DirectionalLight(0xffffff,.7);dl.position.set(3,6,8);scene.add(dl);
+  root=new THREE.Group();content=new THREE.Group();content.position.y=-3.05;root.add(content);scene.add(root);
+  stat=new THREE.Group();dyn=new THREE.Group();content.add(stat);content.add(dyn);
+  readColors();buildStatic();buildDynamic();applyRot();fit();
+  if(window.ResizeObserver)new ResizeObserver(fit).observe(stage);else window.addEventListener('resize',fit);
+  var t0=performance.now();
+  (function loop(t){
+    requestAnimationFrame(loop);
+    if(document.hidden)return;
+    var k=reduce?1:1+.1*Math.sin((t-t0)/380);
+    dyn.children.forEach(function(o){if(o.userData&&o.userData.pulse)o.scale.setScalar(k)});
+    renderer.render(scene,camera);
+  })(t0);
+}
+function retheme(){if(!glOk)return;readColors();buildStatic();buildDynamic()}
+if(window.matchMedia)try{window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(){setTimeout(retheme,30)})}catch(e){}
+new MutationObserver(function(){setTimeout(retheme,30)}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+/* putar dengan seret / panah / roda */
+(function(){
+  var drag=null;
+  stage.addEventListener('pointerdown',function(e){if(e.target.closest('button'))return;drag={x:e.clientX,y:e.clientY,t:e.pointerType};try{stage.setPointerCapture(e.pointerId)}catch(_){}});
+  stage.addEventListener('pointermove',function(e){
+    if(!drag||!glOk)return;
+    rot.y=Math.max(-1,Math.min(1,rot.y+(e.clientX-drag.x)*.008));
+    if(drag.t==='mouse')rot.x=Math.max(-.35,Math.min(.5,rot.x+(e.clientY-drag.y)*.005));
+    drag.x=e.clientX;drag.y=e.clientY;applyRot();
+  });
+  function end(){drag=null}
+  stage.addEventListener('pointerup',end);stage.addEventListener('pointercancel',end);
+  stage.addEventListener('keydown',function(e){
+    if(!glOk)return;var m=true;
+    if(e.key==='ArrowLeft')rot.y=Math.max(-1,rot.y-.08);
+    else if(e.key==='ArrowRight')rot.y=Math.min(1,rot.y+.08);
+    else if(e.key==='ArrowUp')rot.x=Math.max(-.35,rot.x-.05);
+    else if(e.key==='ArrowDown')rot.x=Math.min(.5,rot.x+.05);
+    else m=false;
+    if(m){e.preventDefault();applyRot()}
+  });
+  stage.addEventListener('wheel',function(e){if(!glOk||!e.ctrlKey&&!e.shiftKey)return;e.preventDefault();scale=Math.max(.6,Math.min(1.5,scale-e.deltaY*.001));applyRot()},{passive:false});
+  $('#resetView').addEventListener('click',function(){rot={y:-0.35,x:0.12};scale=1;if(glOk)applyRot()});
+})();
+
+/* ===== Mode AR (kamera) ===== */
+function showToast(t){toastEl.textContent=t;toastEl.hidden=false;clearTimeout(showToast.h);showToast.h=setTimeout(function(){toastEl.hidden=true},6000)}
+function setAR(on){
+  arOn=on;stage.classList.toggle('ar',on);$('#arBtn').setAttribute('aria-pressed',String(on));
+  $('#arBtn').textContent=on?'Matikan AR':'Mode AR kamera';
+  if(glOk)buildStatic();
+}
+$('#arBtn').addEventListener('click',function(){
+  if(arOn){if(stream)stream.getTracks().forEach(function(t){t.stop()});stream=null;video.srcObject=null;setAR(false);return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){showToast('Kamera tidak tersedia di jendela ini. Buka versi yang di-hosting lewat HTTPS di browser ponsel untuk mode AR.');return}
+  navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false}).then(function(s){
+    stream=s;video.srcObject=s;return video.play();
+  }).then(function(){setAR(true)}).catch(function(){
+    if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}
+    showToast('Kamera tidak bisa dibuka di jendela ini. Buka versi yang di-hosting lewat HTTPS di browser ponsel untuk mode AR.');
+  });
+});
+
+/* ===== Animasi menuju state ===== */
+var raf=null;
+function animateTo(){
+  if(!glOk){view.dD=state.dD;view.dS=state.dS;view.lvl=state.lvl;return}
+  cancelAnimationFrame(raf);
+  var from={dD:view.dD,dS:view.dS,lvl:view.lvl},t0=performance.now(),dur=reduce?0:520;
+  (function step(t){
+    var k=dur?Math.min(1,(t-t0)/dur):1,e=1-Math.pow(1-k,3);
+    view.dD=from.dD+(state.dD-from.dD)*e;view.dS=from.dS+(state.dS-from.dS)*e;view.lvl=from.lvl+(state.lvl-from.lvl)*e;
+    buildDynamic();
+    if(k<1)raf=requestAnimationFrame(step);
+  })(t0);
+}
+function sync(){
+  $('#sD').value=state.dD;$('#sS').value=state.dS;$('#sL').value=state.lvl;
+  $('#vD').textContent=(state.dD>0?'+':'')+state.dD+(state.dD>0?' (ke kanan)':state.dD<0?' (ke kiri)':'');
+  $('#vS').textContent=(state.dS>0?'+':'')+state.dS+(state.dS>0?' (biaya naik)':state.dS<0?' (biaya turun)':'');
+  $('#vL').textContent=state.ctl==='none'?'-':String(state.lvl);
+  $('#sL').disabled=state.ctl==='none';
+  $$('[data-ctl]').forEach(function(b){b.setAttribute('aria-checked',String(b.dataset.ctl===state.ctl))});
+  $('#tSurplus').setAttribute('aria-pressed',String(state.surplus));
+  $('#tGhost').setAttribute('aria-pressed',String(state.ghost));
+  renderReading();animateTo();
+}
+$('#sD').addEventListener('input',function(e){state.dD=+e.target.value;sync()});
+$('#sS').addEventListener('input',function(e){state.dS=+e.target.value;sync()});
+$('#sL').addEventListener('input',function(e){state.lvl=+e.target.value;sync()});
+$$('[data-ctl]').forEach(function(b){b.addEventListener('click',function(){
+  state.ctl=b.dataset.ctl;
+  var pe=solve({dD:state.dD,dS:state.dS,ctl:'none',lvl:0}).Pe;
+  if(state.ctl==='ceiling')state.lvl=Math.round(pe*.75);
+  if(state.ctl==='floor')state.lvl=Math.min(100,Math.round(pe*1.25));
+  sync();
+})});
+$('#tSurplus').addEventListener('click',function(){state.surplus=!state.surplus;sync()});
+$('#tGhost').addEventListener('click',function(){state.ghost=!state.ghost;sync()});
+$('#resetAll').addEventListener('click',function(){state.dD=0;state.dS=0;state.ctl='none';state.lvl=50;sync()});
+
+/* ===== Tab ===== */
+function selectTab(n){
+  $$('[role=tab]').forEach(function(t){t.setAttribute('aria-selected',String(t.dataset.tab===n))});
+  $$('.pane').forEach(function(p){p.hidden=p.id!=='pane-'+n});
+}
+$$('[role=tab]').forEach(function(t){t.addEventListener('click',function(){selectTab(t.dataset.tab)})});
+
+/* ===== GenAI: tutor dan studi kasus (capability sample) ===== */
+var sample=null,sampleChecked=false;
+(function(){
+  if(!window.claude||!window.claude.use){sampleChecked=true;noteTutor();return}
+  window.claude.use('sample').then(function(s){sample=s;sampleChecked=true;noteTutor()}).catch(function(){sampleChecked=true;noteTutor()});
+})();
+function noteTutor(){
+  if(!sample)$('#tutorNote').textContent='Tutor AI hanya aktif di tampilan Claude. Di sini Anda mendapat penjelasan otomatis dari model grafik, dan studi kasus memakai kumpulan kasus bawaan.';
+}
+var msgs=$('#msgs'),history=[];
+function addMsg(role,text){var d=document.createElement('div');d.className='msg '+role;d.textContent=text;msgs.appendChild(d);msgs.scrollTop=msgs.scrollHeight;return d}
+addMsg('ai','Halo. Ubah slider di tab Jelajah, lalu tanyakan apa pun tentang grafik yang Anda lihat. Anda juga bisa mulai dari salah satu pertanyaan di bawah.');
+var QUICK=['Apa bedanya pergeseran kurva dan pergerakan sepanjang kurva?','Jelaskan kondisi grafik saat ini.','Mengapa harga maksimum bisa menyebabkan kekurangan?','Beri saya satu soal latihan.'];
+QUICK.forEach(function(q){var b=document.createElement('button');b.type='button';b.textContent=q;b.addEventListener('click',function(){ask(q)});$('#chips').appendChild(b)});
+var OFFLINE={};
+OFFLINE[QUICK[0]]='Pergeseran kurva terjadi saat faktor selain harga berubah, misalnya pendapatan atau biaya produksi, dan seluruh kurva pindah posisi. Pergerakan sepanjang kurva terjadi saat harga berubah karena kurva lain bergeser, dan titik hanya meluncur di kurva yang sama. Coba geser permintaan saja, lalu amati kurva jingga: ia diam, tetapi titik keseimbangan bergerak di atasnya.';
+OFFLINE[QUICK[2]]='Harga maksimum di bawah harga keseimbangan membuat pembeli ingin membeli lebih banyak sementara penjual mau menjual lebih sedikit. Selisih keduanya adalah kekurangan, yang tampak sebagai batang merah di grafik. Aktifkan Harga maksimum lalu turunkan tingkat harganya untuk melihat batang itu melebar.';
+OFFLINE[QUICK[3]]='Soal: permintaan bergeser ke kanan sebesar 16 dan biaya produksi tidak berubah. Apakah kurva penawaran bergeser? Apa yang terjadi pada harga dan jumlah? Uji jawaban Anda dengan slider.';
+function tutorContext(){
+  return 'Kamu adalah tutor Ekonomi Mikro untuk mahasiswa di Indonesia. Pakai gaya Sokratik singkat: jelaskan konsep, lalu ajukan satu pertanyaan pemantik. Jawab maksimal 120 kata, bahasa Indonesia yang jelas, tanpa markdown, tanpa daftar. Jika ada tanda salah paham, soroti beda pergeseran kurva dan pergerakan sepanjang kurva. Model: permintaan P = 90 + geserD - 0,8Q; penawaran P = 10 + geserS + 0,8Q (P dalam Rp ribu, Q dalam unit). Geser biaya positif berarti penawaran turun. Kondisi grafik yang sedang dilihat mahasiswa: '+summary(state)+' Penjelasan otomatis model: '+describe(state).join(' ');
+}
+function offlineAnswer(q){
+  return OFFLINE[q]||describe(state).join(' ');
+}
+var busy=false;
+function ask(q){
+  q=(q||'').trim();if(!q||busy)return;
+  selectTab('tutor');addMsg('user',q);
+  var el=addMsg('ai','Berpikir...');
+  if(!sample){el.textContent=offlineAnswer(q);return}
+  busy=true;$('#send').disabled=true;
+  var input=history.slice(-6).map(function(m){return {role:m.role,content:m.content}});
+  input.push({role:'user',content:tutorContext()+'\n\nPertanyaan mahasiswa: '+q});
+  sample(input,{cache:false,modelTier:'quick',onText:function(o){el.textContent=o.text||'Berpikir...'}}).then(function(res){
+    el.textContent=res.text;history.push({role:'user',content:q},{role:'assistant',content:res.text});
+  }).catch(function(e){
+    var c=e&&e.code;
+    if(c==='not_granted'){el.textContent='Izin ke Claude ditolak, jadi tutor AI dimatikan. Penjelasan otomatis: '+offlineAnswer(q);sample=null;noteTutor()}
+    else if(c==='rate_limited')el.textContent='Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.';
+    else el.textContent='Jawaban AI gagal dimuat. Penjelasan otomatis: '+offlineAnswer(q);
+  }).then(function(){busy=false;$('#send').disabled=false;msgs.scrollTop=msgs.scrollHeight});
+}
+$('#form').addEventListener('submit',function(e){e.preventDefault();var v=$('#q').value;$('#q').value='';ask(v)});
+
+/* ----- Studi kasus ----- */
+var OFFCASES={
+  pangan:{judul:'Kekeringan di sentra padi',narasi:'Kemarau panjang membuat panen padi di beberapa kabupaten turun. Petani mengeluarkan biaya lebih besar untuk pompa air dan pupuk, sementara kebutuhan beras rumah tangga tidak berubah.',dD:0,dS:16,ctl:'none',pct:100,penjelasan:'Biaya produksi naik menggeser kurva penawaran ke atas. Permintaan tidak bergeser, tetapi jumlah yang diminta turun karena harga naik, itu pergerakan sepanjang kurva permintaan.'},
+  energi:{judul:'Mobil listrik makin laku',narasi:'Insentif pajak dan stasiun pengisian yang bertambah membuat banyak pengguna beralih ke kendaraan listrik, sehingga permintaan listrik untuk transportasi meningkat. Kapasitas pembangkit dan biaya produksi listrik tidak berubah.',dD:14,dS:0,ctl:'none',pct:100,penjelasan:'Permintaan naik menggeser kurva biru ke kanan. Harga dan jumlah keseimbangan sama-sama naik, dan kurva penawaran tidak bergeser.'},
+  hiburan:{judul:'Tiket konser yang viral',narasi:'Sebuah band lokal tampil di acara besar dan videonya viral. Dalam seminggu, jumlah orang yang ingin menonton konser berikutnya melonjak, padahal kapasitas venue tetap.',dD:18,dS:0,ctl:'none',pct:100,penjelasan:'Selera konsumen berubah, jadi permintaan bergeser ke kanan. Harga tiket naik dan jumlah tiket terjual naik sepanjang kurva penawaran.'},
+  teknologi:{judul:'Chip baru lebih murah',narasi:'Pabrik ponsel mendapat chip generasi baru yang lebih murah dan efisien untuk dirakit. Minat konsumen terhadap ponsel tidak berubah.',dD:0,dS:-14,ctl:'none',pct:100,penjelasan:'Biaya produksi turun menggeser kurva penawaran ke bawah. Harga keseimbangan turun dan jumlah transaksi naik.'},
+  kebijakan:{judul:'Harga eceran tertinggi minyak goreng',narasi:'Pemerintah menetapkan harga eceran tertinggi minyak goreng jauh di bawah harga pasar agar terjangkau. Pasar sedang normal tanpa guncangan permintaan maupun penawaran.',dD:0,dS:0,ctl:'ceiling',pct:70,penjelasan:'Harga maksimum yang mengikat berada di bawah harga keseimbangan. Pembeli ingin lebih banyak daripada yang mau dijual penjual, jadi terjadi kekurangan dan jumlah transaksi turun.'}
+};
+var theme='pangan',curCase=null,pred={P:null,Q:null};
+$$('[data-theme-case]').forEach(function(b){b.addEventListener('click',function(){
+  theme=b.dataset.themeCase;$$('[data-theme-case]').forEach(function(x){x.setAttribute('aria-checked',String(x===b))});
+})});
+$$('[data-pred] button').forEach(function(b){b.addEventListener('click',function(){
+  var g=b.parentNode.dataset.pred;pred[g]=b.dataset.v;
+  $$('[data-pred="'+g+'"] button').forEach(function(x){x.setAttribute('aria-checked',String(x===b))});
+  $('#testCase').disabled=!(pred.P&&pred.Q);
+})});
+function clampN(v,lo,hi,def){v=Math.round(Number(v));return isFinite(v)?Math.max(lo,Math.min(hi,v)):def}
+function showCase(c){
+  curCase=c;pred={P:null,Q:null};
+  $$('[data-pred] button').forEach(function(x){x.setAttribute('aria-checked','false')});
+  $('#testCase').disabled=true;$('#caseResult').textContent='';
+  $('#caseTitle').textContent=c.judul;$('#caseText').textContent=c.narasi;$('#caseCard').hidden=false;
+  state.dD=0;state.dS=0;state.ctl='none';state.lvl=50;sync();
+}
+$('#genCase').addEventListener('click',function(){
+  var btn=$('#genCase'),st=$('#caseStatus');
+  function fallback(msg){showCase(OFFCASES[theme]);st.textContent=msg}
+  if(!sample){fallback('Memakai kasus bawaan.');return}
+  btn.disabled=true;st.textContent='AI sedang menyusun kasus...';
+  var names={pangan:'pangan (misalnya beras, cabai, minyak goreng)',energi:'energi atau transportasi',hiburan:'hiburan atau tiket acara',teknologi:'teknologi atau elektronik',kebijakan:'kebijakan harga pemerintah (harga eceran tertinggi atau harga dasar)'};
+  var prompt='Buat satu studi kasus Ekonomi Mikro singkat untuk mahasiswa Indonesia dengan tema '+names[theme]+', konteks Indonesia, dan variasi yang baru. Syarat: tepat SATU kurva yang bergeser (permintaan ATAU penawaran) dengan besar antara 8 dan 20, atau tanpa pergeseran jika kasusnya kebijakan harga. Jangan menyebut arah harga atau jumlah di narasi. Narasi 40 sampai 70 kata. Balas HANYA JSON valid dengan kunci: "judul" (maks 6 kata), "narasi", "dD" (bilangan bulat -20..20, pergeseran permintaan, positif = permintaan naik), "dS" (bilangan bulat -20..20, pergeseran penawaran, positif = biaya produksi naik atau penawaran turun), "ctl" ("none", "ceiling", atau "floor"), "pct" (bilangan 50..150, tingkat harga kontrol sebagai persen dari harga keseimbangan baru, isi 100 jika ctl none; untuk ceiling pakai 60..85, untuk floor 115..140), "penjelasan" (2 kalimat yang menjelaskan mekanisme dengan menyebut apakah kurva bergeser atau hanya terjadi pergerakan sepanjang kurva).';
+  sample.json(prompt,{modelTier:'quick',cache:false}).then(function(j){
+    var c={judul:String(j.judul||'Kasus pasar').slice(0,60),narasi:String(j.narasi||'').slice(0,700),dD:clampN(j.dD,-20,20,0),dS:clampN(j.dS,-20,20,0),ctl:(j.ctl==='ceiling'||j.ctl==='floor')?j.ctl:'none',pct:clampN(j.pct,50,150,100),penjelasan:String(j.penjelasan||'').slice(0,600)};
+    if(!c.narasi)throw new Error('kosong');
+    showCase(c);st.textContent='Kasus dibuat oleh AI.';
+  }).catch(function(e){
+    if(e&&e.code==='not_granted'){sample=null;noteTutor()}
+    fallback('Kasus AI gagal dibuat, memakai kasus bawaan.');
+  }).then(function(){btn.disabled=false});
+});
+$('#testCase').addEventListener('click',function(){
+  var c=curCase;if(!c)return;
+  var ctl=c.ctl,tmp={dD:c.dD,dS:c.dS,ctl:'none',lvl:50},pe=solve(tmp).Pe;
+  var lvl=ctl==='none'?50:Math.max(10,Math.min(100,Math.round(pe*c.pct/100)));
+  state.dD=c.dD;state.dS=c.dS;state.ctl=ctl;state.lvl=lvl;sync();
+  var r=solve(state),dP=dir(r.Pt-BASE.Pt),dQ=dir(r.Qt-BASE.Qt);
+  var box=$('#caseResult');box.textContent='';
+  function line(name,guess,truth,a,b){
+    var p=document.createElement('p'),s=document.createElement('span');
+    var okk=guess===truth;s.className=okk?'ok':'bad';s.textContent=okk?'Tepat. ':'Belum tepat. ';
+    p.appendChild(s);p.appendChild(document.createTextNode(name+': Anda menebak '+guess+', hasil model '+truth+' (dari '+f1(a)+' menjadi '+f1(b)+').'));box.appendChild(p);
+  }
+  line('Harga',pred.P,dP,BASE.Pt,r.Pt);line('Jumlah',pred.Q,dQ,BASE.Qt,r.Qt);
+  var ex=document.createElement('p');ex.className='concept';ex.textContent=c.penjelasan;box.appendChild(ex);
+  describe(state).forEach(function(t){var p=document.createElement('p');p.textContent=t;box.appendChild(p)});
+  var b=document.createElement('button');b.type='button';b.textContent='Tanya tutor tentang kasus ini';
+  b.addEventListener('click',function(){ask('Kasus: '+c.judul+'. '+c.narasi+' Tebakan saya harga '+pred.P+' dan jumlah '+pred.Q+'. Hasil model harga '+dP+' dan jumlah '+dQ+'. Jelaskan mengapa, dan di mana kemungkinan saya keliru.')});
+  box.appendChild(b);
+});
+
+initGL();
+sync();
+})();
+</script>
+
+</body></html>
